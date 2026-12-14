@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import os
 import logging
 from datetime import datetime, timezone
 from typing import Literal
@@ -710,25 +711,31 @@ if __name__ == "__main__":
     # Configure the bot. The `llms=` block below is commented out to use
     # whichever default models forecasting-tools picks based on your env vars;
     # uncomment and edit to pin specific models.
+    # Modèles gratuits (14/12/2026). Prévision : nemotron-3-ultra gratuit sur OpenRouter, le meilleur des
+    # modèles gratuits dans les classements Metaculus (été 2026 : +0,10/question, alors que gpt-oss-120b est
+    # négatif sur 4 saisons). OpenRouter gratuit = 50 requêtes/jour : on garde 3 prévisions par question et on
+    # envoie tout le reste (recherche, résumé, mise en forme) à Groq (1 000 requêtes/jour).
+    # Dès que les crédits Metaculus arrivent : mettre un modèle de pointe dans FORECASTER (secret GitHub).
+    groq = GeneralLlm(model="groq/openai/gpt-oss-120b", temperature=0.3, timeout=120, allowed_tries=3)
+    forecaster = GeneralLlm(
+        model=os.getenv("FORECASTER") or "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+        temperature=0.3, timeout=180, allowed_tries=3,
+    )
+    if os.getenv("ASKNEWS_CLIENT_ID") and os.getenv("ASKNEWS_SECRET"):
+        researcher = "asknews/news-summaries"
+    elif os.getenv("KEENABLE_API_KEY"):
+        researcher = "keenable"
+    else:
+        researcher = groq
     template_bot = FallTemplateBot2026(
         research_reports_per_question=1,
-        predictions_per_research_report=5,
+        predictions_per_research_report=int(os.getenv("PREDICTIONS") or 3),
         use_research_summary_to_forecast=False,
         publish_reports_to_metaculus=publish_to_metaculus,
         folder_to_save_reports_to=None,
         skip_previously_forecasted_questions=True,
         extra_metadata_in_explanation=True,
-        # llms={
-        #     "default": GeneralLlm(
-        #         model="openrouter/openai/gpt-4o",
-        #         temperature=0.3,
-        #         timeout=40,
-        #         allowed_tries=2,
-        #     ),
-        #     "summarizer": "openai/gpt-4o-mini",
-        #     "researcher": "asknews/news-summaries",
-        #     "parser": "openai/gpt-4o-mini",
-        # },
+        llms={"default": forecaster, "summarizer": groq, "researcher": researcher, "parser": groq},
     )
 
     # Per-mode tournament URL shown in the summary banner footer. These
