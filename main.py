@@ -716,10 +716,14 @@ if __name__ == "__main__":
     # négatif sur 4 saisons). OpenRouter gratuit = 50 requêtes/jour : on garde 3 prévisions par question et on
     # envoie tout le reste (recherche, résumé, mise en forme) à Groq (1 000 requêtes/jour).
     # Dès que les crédits Metaculus arrivent : mettre un modèle de pointe dans FORECASTER (secret GitHub).
-    groq = GeneralLlm(model="groq/openai/gpt-oss-120b", temperature=0.3, timeout=120, allowed_tries=3)
+    # Groq gratuit = 8 000 jetons/min PAR MODÈLE (test du 14/12 : refus en rafale avec un seul modèle).
+    # On répartit sur 3 modèles, chacun son quota ; 6 essais avec attente croissante (5 à 60 s).
+    groq = GeneralLlm(model="groq/openai/gpt-oss-120b", temperature=0.3, timeout=120, allowed_tries=6)
+    groq_parser = GeneralLlm(model="groq/openai/gpt-oss-20b", temperature=0, timeout=120, allowed_tries=6)
+    groq_summary = GeneralLlm(model="groq/qwen/qwen3.8-27b", temperature=0.3, timeout=120, allowed_tries=6)
     forecaster = GeneralLlm(
         model=os.getenv("FORECASTER") or "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
-        temperature=0.3, timeout=180, allowed_tries=3,
+        temperature=0.3, timeout=180, allowed_tries=6,
     )
     if os.getenv("ASKNEWS_CLIENT_ID") and os.getenv("ASKNEWS_SECRET"):
         researcher = "asknews/news-summaries"
@@ -735,7 +739,7 @@ if __name__ == "__main__":
         folder_to_save_reports_to=None,
         skip_previously_forecasted_questions=True,
         extra_metadata_in_explanation=True,
-        llms={"default": forecaster, "summarizer": groq, "researcher": researcher, "parser": groq},
+        llms={"default": forecaster, "summarizer": groq_summary, "researcher": researcher, "parser": groq_parser},
     )
 
     # Per-mode tournament URL shown in the summary banner footer. These
