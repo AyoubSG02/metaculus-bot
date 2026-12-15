@@ -721,10 +721,28 @@ if __name__ == "__main__":
     groq = GeneralLlm(model="groq/openai/gpt-oss-120b", temperature=0.3, timeout=120, allowed_tries=6)
     groq_parser = GeneralLlm(model="groq/openai/gpt-oss-20b", temperature=0, timeout=120, allowed_tries=6)
     groq_summary = GeneralLlm(model="groq/qwen/qwen3.8-27b", temperature=0.3, timeout=120, allowed_tries=6)
-    forecaster = GeneralLlm(
+    # Quota OpenRouter du jour épuisé (« free-models-per-day ») : on passe sur Groq jusqu'à la fin du passage,
+    # au lieu d'échouer toutes les heures (CI en échec du 15/12, 15:37 et 19:37-22:37 UTC).
+    class FallbackLlm(GeneralLlm):
+        backup: GeneralLlm | None = None
+        quota_out = False
+
+        async def _mockable_direct_call_to_model(self, prompt):
+            if not FallbackLlm.quota_out:
+                try:
+                    return await super()._mockable_direct_call_to_model(prompt)
+                except Exception as e:
+                    if self.backup is None or "free-models-per-day" not in str(e):
+                        raise
+                    FallbackLlm.quota_out = True
+                    logger.warning(f"Quota OpenRouter du jour épuisé : prévisions sur {self.backup.model}")
+            return await self.backup._mockable_direct_call_to_model(prompt)
+
+    forecaster = FallbackLlm(
         model=os.getenv("FORECASTER") or "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
         temperature=0.3, timeout=180, allowed_tries=6,
     )
+    forecaster.backup = groq
     if os.getenv("ASKNEWS_CLIENT_ID") and os.getenv("ASKNEWS_SECRET"):
         researcher = "asknews/news-summaries"
     elif os.getenv("KEENABLE_API_KEY"):
