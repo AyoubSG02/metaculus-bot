@@ -735,23 +735,28 @@ if __name__ == "__main__":
     # Groq gratuit = 8 000 jetons/min PAR MODÈLE (test du 14/12 : refus en rafale avec un seul modèle).
     # On répartit sur 3 modèles, chacun son quota ; 6 essais avec attente croissante (5 à 60 s).
     groq = GeneralLlm(model="groq/openai/gpt-oss-120b", temperature=0.3, timeout=120, allowed_tries=6)
-    groq_parser = GeneralLlm(model="groq/openai/gpt-oss-20b", temperature=0, timeout=120, allowed_tries=6)
     groq_summary = GeneralLlm(model="groq/qwen/qwen3.8-27b", temperature=0.3, timeout=120, allowed_tries=6)
     # Quota OpenRouter du jour épuisé (« free-models-per-day ») : on passe sur Groq jusqu'à la fin du passage,
     # au lieu d'échouer toutes les heures (CI en échec du 15/12, 15:37 et 19:37-22:37 UTC).
     class FallbackLlm(GeneralLlm):
+        # Quota du jour épuisé : backup jusqu'à la fin du passage. Limite par minute (Groq 8 000 jetons/min) :
+        # backup pour cet appel seulement (vu le 17/12 : le parseur saturé faisait échouer une question).
         backup: GeneralLlm | None = None
         quota_out = False
 
         async def _mockable_direct_call_to_model(self, prompt):
-            if not FallbackLlm.quota_out:
+            if not self.quota_out:
                 try:
                     return await super()._mockable_direct_call_to_model(prompt)
                 except Exception as e:
-                    if self.backup is None or "free-models-per-day" not in str(e):
+                    msg = str(e)
+                    if self.backup is None or not ("free-models-per-day" in msg or "Rate limit" in msg):
                         raise
-                    FallbackLlm.quota_out = True
-                    logger.warning(f"Quota OpenRouter du jour épuisé : prévisions sur {self.backup.model}")
+                    if "free-models-per-day" in msg:
+                        self.quota_out = True
+                        logger.warning(f"Quota du jour épuisé pour {self.model} : passage sur {self.backup.model}")
+                    else:
+                        logger.warning(f"Limite par minute de {self.model} : cet appel passe sur {self.backup.model}")
             return await self.backup._mockable_direct_call_to_model(prompt)
 
     forecaster = FallbackLlm(
@@ -759,6 +764,8 @@ if __name__ == "__main__":
         temperature=0.3, timeout=180, allowed_tries=6,
     )
     forecaster.backup = groq
+    groq_parser = FallbackLlm(model="groq/openai/gpt-oss-20b", temperature=0, timeout=120, allowed_tries=6)
+    groq_parser.backup = GeneralLlm(model="groq/qwen/qwen3.8-27b", temperature=0, timeout=120, allowed_tries=1)
     if os.getenv("ASKNEWS_CLIENT_ID") and os.getenv("ASKNEWS_SECRET"):
         researcher = "asknews/news-summaries"
     elif os.getenv("KEENABLE_API_KEY"):
