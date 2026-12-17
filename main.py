@@ -138,7 +138,17 @@ class FallTemplateBot2026(ForecastBot):
             prompt = self._get_research_prompt(question, researcher)
 
             if isinstance(researcher, GeneralLlm):
+                # Recherche web gratuite (Keenable, sans clé) avant le modèle, qui sinon répond de mémoire.
+                web = ""
+                try:
+                    web = await KeenableSearcher(max_results=8).invoke(question.question_text)
+                except Exception as e:
+                    logger.warning(f"Keenable indisponible, recherche par le modèle seul : {type(e).__name__}: {e}")
+                if web:
+                    prompt += f"\n\nWeb search results retrieved today (use them, cite numbers and dates):\n{web}"
                 research = await researcher.invoke(prompt)
+                if web:
+                    research += f"\n\nRaw web search results (retrieved {datetime.now():%Y-%m-%d}):\n{web}"
             elif (
                 researcher == "asknews/news-summaries"
                 or researcher == "asknews/deep-research/low-depth"
@@ -221,6 +231,7 @@ class FallTemplateBot2026(ForecastBot):
 
             Before answering you write:
             (a) The time left until the outcome to the question is known.
+            (a2) The base rate: how often events of this kind have happened in comparable past cases or periods.
             (b) The status quo outcome if nothing changed.
             (c) A brief description of a scenario that results in a No outcome.
             (d) A brief description of a scenario that results in a Yes outcome.
@@ -291,6 +302,7 @@ class FallTemplateBot2026(ForecastBot):
 
             Before answering you write:
             (a) The time left until the outcome to the question is known.
+            (a2) The base rate: how often events of this kind have happened in comparable past cases or periods.
             (b) The status quo outcome if nothing changed.
             (c) A description of a scenario that results in an unexpected outcome.
 
@@ -377,14 +389,16 @@ class FallTemplateBot2026(ForecastBot):
 
             Before answering you write:
             (a) The time left until the outcome to the question is known.
+            (a2) The base rate: how often events of this kind have happened in comparable past cases or periods.
             (b) The outcome if nothing changed.
             (c) The outcome if the current trend continued.
             (d) The expectations of experts and markets.
+            (d2) If this is a price, rate or index: its latest value in the research, its usual volatility, and how far it typically moves over the time left (roughly daily move x square root of days left). Center the distribution on the latest value and size the 10-90 range from that typical move.
             (e) A brief description of an unexpected scenario that results in a low outcome.
             (f) A brief description of an unexpected scenario that results in a high outcome.
 
             {self._get_conditional_disclaimer_if_necessary(question)}
-            You remind yourself that good forecasters are humble and set wide 90/10 confidence intervals to account for unknown unknowns.
+            You remind yourself that good forecasters are calibrated: intervals wide enough for unknown unknowns, but not so wide that they ignore what the latest data already shows.
 
             The last thing you write is your final answer as:
             "
@@ -472,14 +486,16 @@ class FallTemplateBot2026(ForecastBot):
 
             Before answering you write:
             (a) The time left until the outcome to the question is known.
+            (a2) The base rate: how often events of this kind have happened in comparable past cases or periods.
             (b) The outcome if nothing changed.
             (c) The outcome if the current trend continued.
             (d) The expectations of experts and markets.
+            (d2) If this is a price, rate or index: its latest value in the research, its usual volatility, and how far it typically moves over the time left (roughly daily move x square root of days left). Center the distribution on the latest value and size the 10-90 range from that typical move.
             (e) A brief description of an unexpected scenario that results in a low outcome.
             (f) A brief description of an unexpected scenario that results in a high outcome.
 
             {self._get_conditional_disclaimer_if_necessary(question)}
-            You remind yourself that good forecasters are humble and set wide 90/10 confidence intervals to account for unknown unknowns.
+            You remind yourself that good forecasters are calibrated: intervals wide enough for unknown unknowns, but not so wide that they ignore what the latest data already shows.
 
             The last thing you write is your final answer as:
             "
