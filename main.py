@@ -741,6 +741,7 @@ if __name__ == "__main__":
     class FallbackLlm(GeneralLlm):
         # Quota du jour épuisé : backup jusqu'à la fin du passage. Limite par minute (Groq 8 000 jetons/min) :
         # backup pour cet appel seulement (vu le 17/12 : le parseur saturé faisait échouer une question).
+        # Délai dépassé : pareil, cet appel seulement (18/12 : question 47177 perdue, 3 passages en Timeout OpenRouter).
         backup: GeneralLlm | None = None
         quota_out = False
 
@@ -750,11 +751,14 @@ if __name__ == "__main__":
                     return await super()._mockable_direct_call_to_model(prompt)
                 except Exception as e:
                     msg = str(e)
-                    if self.backup is None or not ("free-models-per-day" in msg or "Rate limit" in msg):
+                    timeout = "Timeout" in type(e).__name__
+                    if self.backup is None or not ("free-models-per-day" in msg or "Rate limit" in msg or timeout):
                         raise
                     if "free-models-per-day" in msg:
                         self.quota_out = True
                         logger.warning(f"Quota du jour épuisé pour {self.model} : passage sur {self.backup.model}")
+                    elif timeout:
+                        logger.warning(f"Délai dépassé pour {self.model} : cet appel passe sur {self.backup.model}")
                     else:
                         logger.warning(f"Limite par minute de {self.model} : cet appel passe sur {self.backup.model}")
             return await self.backup._mockable_direct_call_to_model(prompt)
